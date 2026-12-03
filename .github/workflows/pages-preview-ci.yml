@@ -1,0 +1,43 @@
+name: Pages preview CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Test static catalogue preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact source and script syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          for script in ./*.js; do node --check "$script"; done
+      - name: Smoke test the loopback Pages preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/catalogue-preview"
+          ln -s "$GITHUB_WORKSPACE" "$RUNNER_TEMP/catalogue-preview/what-to-ask-for"
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory "$RUNNER_TEMP/catalogue-preview" &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          url=http://127.0.0.1:8080/what-to-ask-for
+          curl --silent --show-error --fail --retry 5 --retry-connrefused --max-time 10 "$url/" | grep -Fi '<title>What To Ask For'
+          curl --silent --show-error --fail --max-time 10 "$url/e/backups-tested-restore/" | grep -Fi '<title'
+          curl --silent --show-error --fail --max-time 10 "$url/entries.json" | python3 -c 'import json,sys; catalogue=json.load(sys.stdin); assert isinstance(catalogue,dict) and catalogue'
+          curl --silent --show-error --fail --max-time 10 -o /dev/null "$url/style.css"
+          curl --silent --show-error --fail --max-time 10 -o /dev/null "$url/app.js"
+          printf 'Loopback preview passed\n\nHead: `%s`\nBase: `%s`\n' "$PR_HEAD" "$PR_BASE" >> "$GITHUB_STEP_SUMMARY"
