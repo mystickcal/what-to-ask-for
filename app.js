@@ -26,24 +26,38 @@
     var ERR = "We could not send that signup. Try again in a moment.";
     var EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
     var busy = false;
+    var widget = document.createElement('div');
+    widget.className = 'cf-turnstile';
+    widget.dataset.sitekey = '0x4AAAAAAFBia0Hk9m-LtriD';
+    widget.dataset.action = 'what_to_ask_for_signup';
+    widget.dataset.size = 'flexible';
+    widget.style.cssText = 'grid-column:1/-1;flex-basis:100%;width:100%';
+    form.appendChild(widget);
+    var script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+    script.async = true;
+    script.onerror = function () { note.textContent = 'Please wait for the security check, then try again. If it does not load, refresh this page.'; };
+    document.head.appendChild(script);
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (busy) return;
       var f = form.elements, email = f.email.value.trim();
       if (!EMAIL.test(email) || email.length > 254) { note.textContent = "Enter a valid email address."; f.email.focus(); return; }
       if (!f.consent.checked) { note.textContent = "Tick the box to agree to the weekly email."; f.consent.focus(); return; }
+      var proof = new FormData(form).get('cf-turnstile-response');
+      if (!proof) { note.textContent = 'Please wait for the security check, then try again. If it does not load, refresh this page.'; return; }
       busy = true; btn.disabled = true; note.textContent = "Sending";
       fetch(form.action, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email, brand: form.getAttribute("data-brand"), source: form.getAttribute("data-source"), consent: true, company: f.company.value }),
+        body: JSON.stringify({ email: email, brand: form.getAttribute("data-brand"), source: form.getAttribute("data-source"), consent: true, company: f.company.value, "cf-turnstile-response": proof }),
         credentials: "omit", cache: "no-store", redirect: "error"
       }).then(function (r) {
         if (!r.ok) throw new Error("request_failed");
         var type = (r.headers.get("content-type") || "").toLowerCase();
         if (type.indexOf("json") >= 0) return r.json().then(function (p) { if (p && p.error) throw new Error("request_failed"); });
       }).then(function () { form.reset(); note.textContent = OK; }, function () { note.textContent = ERR; })
-        .then(function () { busy = false; btn.disabled = false; });
+        .then(function () { busy = false; btn.disabled = false; if (window.turnstile) window.turnstile.reset(widget); });
     });
   }
 
